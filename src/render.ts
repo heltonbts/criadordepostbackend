@@ -4,7 +4,9 @@ import { getProfile, readAvatar, type Profile, type Theme } from './profile.js';
 const W = 1080;
 const H = 1350;
 
-const FONT_STACK = 'Helvetica, Arial, sans-serif';
+// "Liberation Sans" é a fonte instalada no container (clone do Arial/Helvetica).
+// Helvetica/Arial ficam no stack pra dev local no macOS.
+const FONT_STACK = '"Liberation Sans", "DejaVu Sans", Helvetica, Arial, sans-serif';
 
 const THEMES = {
   dark:  { bg: '#000000', text: '#e7e9ea', muted: '#71767b', accent: '#1d9bf0', avatarBg: '#2f3336' },
