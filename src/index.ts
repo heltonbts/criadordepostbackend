@@ -2,6 +2,9 @@ import express, { type Request, type Response } from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { renderPostPng } from './render.js';
 import {
   getProfile,
@@ -9,6 +12,16 @@ import {
   setAvatarFromUrl,
   setAvatarFromBase64,
 } from './profile.js';
+
+const DATA_DIR = process.env.DATA_DIR ?? path.join(process.cwd(), 'data');
+const POSTS_DIR = path.join(DATA_DIR, 'posts');
+
+async function savePostPng(buf: Buffer): Promise<{ url: string; file: string }> {
+  await fs.mkdir(POSTS_DIR, { recursive: true });
+  const file = `${randomUUID()}.png`;
+  await fs.writeFile(path.join(POSTS_DIR, file), buf);
+  return { url: `${publicUrl()}/posts/${file}`, file };
+}
 
 const PORT = Number(process.env.PORT ?? 8080);
 
@@ -206,9 +219,10 @@ function buildServer(): McpServer {
     },
     async ({ text, theme }) => {
       const png = await renderPostPng({ text, theme });
+      const { url } = await savePostPng(png);
       return {
         content: [
-          { type: 'text', text: 'Post gerado.' },
+          { type: 'text', text: `Post gerado. Link direto (clique pra ver/baixar):\n${url}` },
           { type: 'image', data: png.toString('base64'), mimeType: 'image/png' },
         ],
       };
@@ -237,12 +251,22 @@ function buildServer(): McpServer {
       const content: Array<
         { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
       > = [];
+      const links: string[] = [];
       for (let i = 0; i < posts.length; i++) {
         const p = posts[i];
         const png = await renderPostPng({ text: p.text, theme: p.theme });
-        content.push({ type: 'text', text: `Post ${i + 1}/${posts.length}` });
+        const { url } = await savePostPng(png);
+        links.push(url);
+        content.push({
+          type: 'text',
+          text: `Post ${i + 1}/${posts.length} — ${url}`,
+        });
         content.push({ type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
       }
+      content.push({
+        type: 'text',
+        text: `\nTodos os links:\n${links.map((u, i) => `${i + 1}. ${u}`).join('\n')}`,
+      });
       return { content };
     },
   );
@@ -265,6 +289,23 @@ app.get('/', (_req: Request, res: Response) => {
 
 app.get('/healthz', (_req: Request, res: Response) => {
   res.status(200).send('ok');
+});
+
+// Serve PNGs gerados pelas tools create_post / create_posts_batch.
+app.get('/posts/:file', async (req: Request, res: Response) => {
+  const f = req.params.file;
+  if (!/^[a-f0-9-]+\.png$/i.test(f)) {
+    res.status(400).send('bad filename');
+    return;
+  }
+  try {
+    const buf = await fs.readFile(path.join(POSTS_DIR, f));
+    res.type('image/png');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buf);
+  } catch {
+    res.status(404).send('not found');
+  }
 });
 
 // Página simples de upload de avatar (abrir no celular).
